@@ -65,8 +65,6 @@ injections.** The database boundary is the enforcement point.
 - `Adapter\Postgresql\Db::pkColumn()` honors the `<table>_id` naming
   convention (explicit `'id'` mapping still wins; literal `'id'` remains the
   last-resort fallback).
-- Per-model-class table state (`static::class` keyed) — the former shared
-  static let concurrently used models overwrite each other's table config.
 - Race-free inserts: `insertRowReturningId()` / `insertRowReturning()`
   (PostgreSQL `RETURNING`); `nextInsertIndex()` / `getLastInsertID()` carry
   deprecation notes (MAX()-based, racy).
@@ -75,6 +73,16 @@ injections.** The database boundary is the enforcement point.
   models of a request). `IDb` deliberately unchanged.
 - TODO stubs implemented: `Postgresql::fetchRowInArrayById`,
   `Postgresql::getLastInsertedID`, `Adapter\Postgresql\Db::selectRowByFieldWhere`.
+
+## Known issue deliberately NOT fixed here
+
+The adapter's table state is one shared static: models used concurrently in a
+single request overwrite each other's `TABLE` config (`initTable` last-writer
+wins). Fixing it (per-class keying à la `self::$table[static::class]`) changes
+`getTable()`'s return value for uninitialized classes and for code relying on
+the shared state — a breaking API change that must not ride a security patch.
+Candidate for the next minor/major with a migration note; surrealm-derived
+apps already carry the per-class variant in their vendored core.
 
 ## Upgrade notes
 

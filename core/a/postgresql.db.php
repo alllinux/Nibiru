@@ -13,9 +13,6 @@ use Nibiru\Adapter\IDb;
  *
  * Security + correctness notes:
  *  - value-carrying paths are parameterized via Postgresql::queryParams (CWE-89);
- *  - table state is keyed per concrete model class (static::class) — the former
- *    single shared static made concurrent models clobber each other's TABLE
- *    config (backport of the evolved surrealm core);
  *  - pkColumn() honors the house convention <table>_id with 'id' kept as the
  *    explicit-mapping and last-resort fallback.
  */
@@ -23,7 +20,7 @@ abstract class Db implements IDb
 {
 
     /**
-     * @desc class parameters — table config per concrete model class
+     * @desc class parameters
      */
     private static $table = array();
     private $_multithreatCount = 0;
@@ -44,7 +41,7 @@ abstract class Db implements IDb
      */
     private static function getTable()
     {
-        return self::$table[static::class] ?? ( defined( static::class . '::TABLE' ) ? static::TABLE : array() );
+        return self::$table;
     }
 
     /**
@@ -53,7 +50,7 @@ abstract class Db implements IDb
      */
     private static function setTable( $table )
     {
-        self::$table[static::class] = $table;
+        self::$table = $table;
     }
 
     /**
