@@ -200,7 +200,8 @@ abstract class Db implements IDb
     {
         if(!$iterate)
         {
-            $cur = array_shift(Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';'));
+            $result = Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';');
+            $cur = array_shift($result);
             if(empty(array_filter($cur)))
             {
                 $cur["id"] = 1;
@@ -489,6 +490,130 @@ abstract class Db implements IDb
     public function rollback()
     {
         Postgresql::rollback();
+    }
+
+    /**
+     * @desc IDb — updates one row by its primary key. Column names are
+     *       whitelisted against the generated model's field list, values
+     *       are parameterized (pg_query_params). Completes the interface:
+     *       without this method no concrete model class could extend this
+     *       adapter at all (abstract-method fatal at class load).
+     * @param array  $rowData   column => value
+     * @param int    $id        primary key value
+     * @param string $encrypted accepted for IDb/MySQL-adapter signature
+     *                          compatibility; PostgreSQL has no built-in
+     *                          ENCRYPT() and core assumes no pgcrypto —
+     *                          hash app-side before calling.
+     * @return bool
+     */
+    public function updateRowById( array $rowData, int $id, string $encrypted = "" ): bool
+    {
+        $fields = self::getTable()['fields'];
+        $set    = array();
+        $params = array();
+        $n      = 1;
+        foreach( $rowData as $column => $value )
+        {
+            if( !in_array( $column, $fields, true ) )
+            {
+                throw new \InvalidArgumentException("FATAL ERROR in main CORE updateRowById: Invalid column name: {$column}");
+            }
+            $set[]    = $column . ' = $' . $n++;
+            $params[] = $value;
+        }
+        if( empty( $set ) )
+        {
+            return false;
+        }
+        $params[] = $id;
+        Postgresql::queryParams(
+            'UPDATE ' . self::tableName() . ' SET ' . implode( ', ', $set ) . ' WHERE ' . self::pkColumn() . ' = $' . $n,
+            $params
+        );
+        return true;
+    }
+
+    /**
+     * @desc IDb — updates one column filtered by another column, values
+     *       parameterized; both column names whitelisted against the
+     *       generated model's field list. Completes the interface (see
+     *       updateRowById).
+     * @param bool|string $wherefield
+     * @param bool|string|int $wherevalue
+     * @param bool|string $rowfield
+     * @param bool|string|int $rowvalue
+     * @return bool
+     */
+    public function updateRowByFieldWhere( $wherefield = false, $wherevalue = false, $rowfield = false, $rowvalue = false ): bool
+    {
+        $fields = self::getTable()['fields'];
+        if( !in_array( $wherefield, $fields, true ) || !in_array( $rowfield, $fields, true ) )
+        {
+            throw new \InvalidArgumentException("FATAL ERROR in main CORE updateRowByFieldWhere: Invalid column name");
+        }
+        Postgresql::queryParams(
+            'UPDATE ' . self::tableName() . ' SET ' . $rowfield . ' = $1 WHERE ' . $wherefield . ' = $2',
+            array( $rowvalue, $wherevalue )
+        );
+        return true;
+    }
+
+    /**
+     * @desc IDb — last primary key value of the table. Completes the
+     *       interface (see updateRowById). Like the sibling
+     *       getLastInsertID() this is MAX(pk)-based and therefore racy
+     *       under concurrent writers — prefer insertRowReturningId()
+     *       which reads the value from the INSERT itself.
+     * @return mixed
+     */
+    public function lastInsertId()
+    {
+        $result = Postgresql::queryParams(
+            'SELECT MAX(' . self::pkColumn() . ') AS id FROM ' . self::tableName(),
+            array()
+        );
+        return array_shift( $result )['id'];
+    }
+
+    /**
+     * @desc IDb — inserts one associative row (column => value) or a
+     *       list of such rows, parameterized; column names whitelisted
+     *       against the generated model's field list. Completes the
+     *       interface (see updateRowById). Prefer insertRowReturning()
+     *       when the generated primary key is needed.
+     * @param array $dataset column => value, or a list of such arrays
+     * @return bool
+     */
+    public function insertArrayIntoTable( $dataset = array() ): bool
+    {
+        if( empty( $dataset ) )
+        {
+            return false;
+        }
+        $rows   = array_is_list( $dataset ) ? $dataset : array( $dataset );
+        $fields = self::getTable()['fields'];
+        foreach( $rows as $row )
+        {
+            $columns = array();
+            $places  = array();
+            $params  = array();
+            $n       = 1;
+            foreach( $row as $column => $value )
+            {
+                if( !in_array( $column, $fields, true ) )
+                {
+                    throw new \InvalidArgumentException("FATAL ERROR in main CORE insertArrayIntoTable: Invalid column name: {$column}");
+                }
+                $columns[] = $column;
+                $places[]  = '$' . $n++;
+                $params[]  = $value;
+            }
+            Postgresql::queryParams(
+                'INSERT INTO ' . self::tableName() . ' (' . implode( ', ', $columns ) . ') VALUES (' . implode( ', ', $places ) . ')',
+                $params
+            );
+        }
+        return true;
     }
 
 }
