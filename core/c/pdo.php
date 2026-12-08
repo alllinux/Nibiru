@@ -148,16 +148,60 @@ final class pdo extends Mysql implements IPdo
      */
     public static function selectDatasetByFieldAndValue($tablename = self::PLACE_TABLE_NAME, $fieldAndValue = array(), $sortOrder = false )
     {
+        // Security (CWE-89): the WHERE value binds as a parameter; identifiers
+        // (table, column, sort field) cannot be bound and are guarded instead.
+        // The former sortOrder branch also had the closing quote after the
+        // ORDER BY tokens — malformed SQL on every sorted call.
+        $pdo = parent::getInstance( self::getSettingsSection() )->getConn();
+        self::assertSqlIdentifier( $tablename );
+        self::assertSqlIdentifier( $fieldAndValue['name'] );
+        $sql = "SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = :value";
         if(is_array($sortOrder))
         {
-            $result = parent::getInstance( self::getSettingsSection() )->getConn()->query("SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = '" . $fieldAndValue['value'] . " ORDER BY ".$sortOrder['field']." ". $sortOrder['order'] ."';");
+            self::assertSqlIdentifier( $sortOrder['field'] );
+            $direction = strtoupper( (string)$sortOrder['order'] ) === 'DESC' ? 'DESC' : 'ASC';
+            $sql .= " ORDER BY " . $sortOrder['field'] . " " . $direction;
         }
-        else
-        {
-            $result = parent::getInstance( self::getSettingsSection() )->getConn()->query("SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = '" . $fieldAndValue['value'] . "';");
-        }
+        $statement = $pdo->prepare( $sql . ";" );
+        $statement->bindValue( ':value', $fieldAndValue['value'] );
+        $statement->execute();
 
-        return self::convertFetchToAssociative($result->fetchAll());
+        return self::convertFetchToAssociative($statement->fetchAll());
+    }
+
+    /**
+     * @desc prepared-statement primitive for the PDO path: binds every value
+     *       in $binds (named placeholders) and returns the fetched rows —
+     *       the safe counterpart of query() for value-carrying SQL.
+     * @param string $sql
+     * @param array $binds placeholder => value
+     * @return array
+     */
+    public static function queryPrepared( $sql = self::PLACE_NO_QUERY, $binds = array() )
+    {
+        $statement = parent::getInstance( self::getSettingsSection() )->getConn()->prepare( $sql );
+        foreach ( $binds as $placeholder => $value )
+        {
+            $statement->bindValue( $placeholder, $value );
+        }
+        $statement->execute();
+        return $statement->fetchAll( \PDO::FETCH_ASSOC );
+    }
+
+    /**
+     * @desc guards SQL identifiers (table/column names) that cannot be bound
+     *       as parameters; throws instead of ever interpolating free text.
+     * @param mixed $identifier
+     * @return string
+     * @throws \InvalidArgumentException
+     */
+    public static function assertSqlIdentifier( $identifier )
+    {
+        if (!is_string($identifier) || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $identifier))
+        {
+            throw new \InvalidArgumentException('FATAL ERROR in main CORE: invalid SQL identifier: ' . print_r($identifier, true));
+        }
+        return $identifier;
     }
 
     /**
@@ -175,6 +219,9 @@ final class pdo extends Mysql implements IPdo
                                                     $where_value = IMysql::PLACE_WHERE_VALUE ): bool
     {
         $statement = parent::getInstance( self::getSettingsSection() )->getConn();
+        self::assertSqlIdentifier( $tablename );
+        self::assertSqlIdentifier( $column_name );
+        self::assertSqlIdentifier( $field_name );
         $query = "UPDATE " . $tablename . " SET " . $column_name . " = :" . $column_name . " WHERE " . $field_name . " = :". $field_name;
         $insert = $statement->prepare($query);
         $insert->bindParam( ':'.$column_name, $parameter_name );
