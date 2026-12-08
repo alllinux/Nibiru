@@ -54,6 +54,11 @@ abstract class Db implements IDb
      * @return array|mixed
      * @throws \Exception
      */
+    /**
+     * @deprecated SQL injection ($id concatenated) and hardwired to the
+     *             'id' column mapping. Use selectDatasetByFieldWhere() with an
+     *             explicit pk field — parameterized, convention-agnostic.
+     */
     public function selectRowsetById($id = false)
     {
         try
@@ -186,6 +191,11 @@ abstract class Db implements IDb
      * @param bool $iterate
      * @return int|mixed|null
      */
+    /**
+     * @deprecated racy (MAX+1 without lock, assumes 'id' column). Use
+     *             insertRowReturningId() — atomic RETURNING, faster (one
+     *             round trip instead of two).
+     */
     public function nextInsertIndex($iterate = false)
     {
         if(!$iterate)
@@ -223,6 +233,10 @@ abstract class Db implements IDb
      * @param array $fieldValue
      * @return array
      */
+    /**
+     * @deprecated SQL injection (value concatenated, CWE-89). Use
+     *             selectDatasetByFieldWhere() — parameterized.
+     */
     public function selectFieldByFieldValue( $fieldValue = array() )
     {
         return Postgresql::query("SELECT " . $fieldValue['field'] . " FROM " . self::getTable()['table'] . " WHERE " . $fieldValue['field'] . " = '" . $fieldValue['value'] . "';");
@@ -240,6 +254,10 @@ abstract class Db implements IDb
      * @desc deletes entry by ID from the database
      * @param bool $id
      */
+    /**
+     * @deprecated SQL injection ($id concatenated) and hardwired WHERE id.
+     *             Use deleteEntryByFieldWhere() — parameterized, explicit pk.
+     */
     public function deleteEntryById( $id = false )
     {
         if($id)
@@ -251,6 +269,10 @@ abstract class Db implements IDb
     /**
      * @desc deletes entry by fieldname and value from the database
      * @param array $fieldValue
+     */
+    /**
+     * @deprecated SQL injection (value concatenated, CWE-89). Use
+     *             deleteEntryByFieldWhere() — parameterized.
      */
     public function deleteEntryByFieldValue( $fieldValue = array() )
     {
@@ -296,6 +318,10 @@ abstract class Db implements IDb
     /**
      * @desc returns the last inserted id from the corresponding table Model
      * @return mixed
+     */
+    /**
+     * @deprecated MAX()-based and racy. Use insertRowReturningId()/
+     *             insertRowReturning() — atomic RETURNING.
      */
     public function getLastInsertID( $sequences = false )
     {
@@ -355,4 +381,114 @@ abstract class Db implements IDb
         //TODO: Implement the posgtes query
         //return Pdo::fetchRowInArrayByWhere(self::$table['table'], $field['field'], $field['value']);
     }
+    /**
+     * @desc physical table name of the concrete model (reads the TABLE config
+     *       set via initTable).
+     * @return string
+     */
+    protected static function tableName()
+    {
+        return self::getTable()['table'] ?? '';
+    }
+
+    /**
+     * @desc physical primary-key column: explicit 'id' mapping, literal 'id'
+     *       fallback. PK naming conventions are runtime policy — adapt in the
+     *       module or plugin layer; this protected method is the override
+     *       point.
+     * @return string
+     */
+    protected static function pkColumn()
+    {
+        return self::getTable()['fields']['id'] ?? 'id';
+    }
+
+    /**
+     * @desc missing IDb implementation: loads the full table, parameterless.
+     */
+    public function loadTableAsArray()
+    {
+        return Postgresql::fetchTableAsArray( self::tableName() );
+    }
+
+    /**
+     * @desc missing IDb implementation: rowset by explicit field = value,
+     *       value parameterized. The safe read primitive for models.
+     * @param array $fieldWhere ['field' => column, 'value' => value]
+     * @param false $sortOrder accepted for IDb compatibility (not applied)
+     */
+    public function selectDatasetByFieldWhere( $fieldWhere = array(), $sortOrder = false )
+    {
+        return Postgresql::queryParams(
+            "SELECT * FROM " . self::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            array( $fieldWhere['value'] )
+        );
+    }
+
+    /**
+     * @desc parameterized delete by explicit field = value — the safe
+     *       counterpart of the deprecated delete methods.
+     * @param array $fieldWhere ['field' => column, 'value' => value]
+     */
+    public function deleteEntryByFieldWhere( $fieldWhere = array() )
+    {
+        Postgresql::queryParams(
+            "DELETE FROM " . self::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            array( $fieldWhere['value'] )
+        );
+    }
+
+    /**
+     * @desc missing IDb implementation: single row by field = value,
+     *       parameterized (was a TODO stub).
+     * @param array $field ['field' => column, 'value' => value]
+     */
+    public function selectRowByFieldWhereParams( $field = array() )
+    {
+        $result = $this->selectDatasetByFieldWhere( $field );
+        return $result[0] ?? null;
+    }
+
+    /**
+     * @desc inserts one row parameterized and returns its primary-key value
+     *       (RETURNING) — race-free replacement for the MAX(id) idiom.
+     * @param array $row column => value
+     * @return int
+     */
+    public function insertRowReturningId( array $row )
+    {
+        $stored = Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
+        return (int)( $stored[self::pkColumn()] ?? 0 );
+    }
+
+    /**
+     * @desc inserts one row parameterized and returns the full stored row
+     *       (RETURNING *).
+     * @param array $row column => value
+     * @return array
+     */
+    public function insertRowReturning( array $row )
+    {
+        return Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
+    }
+
+    /**
+     * @desc opens a transaction; the connector connection is a process-wide
+     *       singleton, so the bracket covers every model in the request.
+     */
+    public function beginTransaction()
+    {
+        Postgresql::begin();
+    }
+
+    public function commit()
+    {
+        Postgresql::commit();
+    }
+
+    public function rollback()
+    {
+        Postgresql::rollback();
+    }
+
 }

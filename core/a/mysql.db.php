@@ -44,6 +44,11 @@ abstract class Db implements IDb
     }
 
     /**
+     * @deprecated SQL injection in the AUTHENTICATION path: the username is
+     *             concatenated raw into the query and the DES pepper is
+     *             interpolated into the SQL text (visible in query logs).
+     *             Use Pdo::queryPrepared() with bound :user and :key instead —
+     *             parameterized and faster at runtime (prepared statement).
      * @param bool $user_name
      * @return mixed
      */

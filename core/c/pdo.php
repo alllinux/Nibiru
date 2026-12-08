@@ -146,6 +146,13 @@ final class pdo extends Mysql implements IPdo
      * @param false $sortOrder
      * @return array
      */
+    /**
+     * @deprecated SQL injection: the WHERE value is concatenated raw (CWE-89,
+     *             see docs/advisory-sql-injection.md); the sorted branch also
+     *             emits malformed SQL (closing quote after the ORDER BY
+     *             tokens). Use queryPrepared() — parameterized and faster at
+     *             runtime (prepared statement, no string assembly).
+     */
     public static function selectDatasetByFieldAndValue($tablename = self::PLACE_TABLE_NAME, $fieldAndValue = array(), $sortOrder = false )
     {
         if(is_array($sortOrder))
@@ -158,6 +165,41 @@ final class pdo extends Mysql implements IPdo
         }
 
         return self::convertFetchToAssociative($result->fetchAll());
+    }
+
+    /**
+     * @desc prepared-statement primitive for the PDO path: binds every value
+     *       in $binds (named placeholders) and returns the fetched rows —
+     *       the safe counterpart of query() for value-carrying SQL.
+     * @param string $sql
+     * @param array $binds placeholder => value
+     * @return array
+     */
+    public static function queryPrepared( $sql = self::PLACE_NO_QUERY, $binds = array() )
+    {
+        $statement = parent::getInstance( self::getSettingsSection() )->getConn()->prepare( $sql );
+        foreach ( $binds as $placeholder => $value )
+        {
+            $statement->bindValue( $placeholder, $value );
+        }
+        $statement->execute();
+        return $statement->fetchAll( \PDO::FETCH_ASSOC );
+    }
+
+    /**
+     * @desc guards SQL identifiers (table/column names) that cannot be bound
+     *       as parameters; throws instead of ever interpolating free text.
+     * @param mixed $identifier
+     * @return string
+     * @throws \InvalidArgumentException
+     */
+    public static function assertSqlIdentifier( $identifier )
+    {
+        if (!is_string($identifier) || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $identifier))
+        {
+            throw new \InvalidArgumentException('FATAL ERROR in main CORE: invalid SQL identifier: ' . print_r($identifier, true));
+        }
+        return $identifier;
     }
 
     /**
