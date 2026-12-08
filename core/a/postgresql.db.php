@@ -63,16 +63,16 @@ abstract class Db implements IDb
     }
 
     /**
-     * @desc physical primary-key column of the concrete model: explicit 'id'
-     *       mapping first (legacy tables), then the <table>_id convention,
-     *       literal 'id' as last resort.
+     * @desc physical primary-key column of the concrete model: the explicit
+     *       'id' mapping, literal 'id' as fallback. PK naming conventions
+     *       (e.g. <table>_id) are runtime policy — adapt this in the module
+     *       or plugin layer, not in the core adapter; this protected method
+     *       is the override point.
      * @return string
      */
     protected static function pkColumn()
     {
-        $table      = self::getTable();
-        $convention = ( $table['table'] ?? '' ) . '_id';
-        return $table['fields']['id'] ?? ( $table['fields'][$convention] ?? 'id' );
+        return self::getTable()['fields']['id'] ?? 'id';
     }
 
     /**

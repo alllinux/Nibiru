@@ -62,9 +62,10 @@ injections.** The database boundary is the enforcement point.
 
 ## Also in this branch (hardening / completions, separable)
 
-- `Adapter\Postgresql\Db::pkColumn()` honors the `<table>_id` naming
-  convention (explicit `'id'` mapping still wins; literal `'id'` remains the
-  last-resort fallback).
+- `Adapter\Postgresql\Db::pkColumn()` centralizes the existing PK policy
+  (`fields['id']` mapping, literal `'id'` fallback) behind one protected
+  override point. PK naming conventions (e.g. `<table>_id`) are runtime
+  policy and belong in the module/plugin layer, not the core adapter.
 - Race-free inserts: `insertRowReturningId()` / `insertRowReturning()`
   (PostgreSQL `RETURNING`); `nextInsertIndex()` / `getLastInsertID()` carry
   deprecation notes (MAX()-based, racy).
