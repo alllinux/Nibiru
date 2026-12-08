@@ -146,27 +146,25 @@ final class pdo extends Mysql implements IPdo
      * @param false $sortOrder
      * @return array
      */
+    /**
+     * @deprecated SQL injection: the WHERE value is concatenated raw (CWE-89,
+     *             see docs/advisory-sql-injection.md); the sorted branch also
+     *             emits malformed SQL (closing quote after the ORDER BY
+     *             tokens). Use queryPrepared() — parameterized and faster at
+     *             runtime (prepared statement, no string assembly).
+     */
     public static function selectDatasetByFieldAndValue($tablename = self::PLACE_TABLE_NAME, $fieldAndValue = array(), $sortOrder = false )
     {
-        // Security (CWE-89): the WHERE value binds as a parameter; identifiers
-        // (table, column, sort field) cannot be bound and are guarded instead.
-        // The former sortOrder branch also had the closing quote after the
-        // ORDER BY tokens — malformed SQL on every sorted call.
-        $pdo = parent::getInstance( self::getSettingsSection() )->getConn();
-        self::assertSqlIdentifier( $tablename );
-        self::assertSqlIdentifier( $fieldAndValue['name'] );
-        $sql = "SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = :value";
         if(is_array($sortOrder))
         {
-            self::assertSqlIdentifier( $sortOrder['field'] );
-            $direction = strtoupper( (string)$sortOrder['order'] ) === 'DESC' ? 'DESC' : 'ASC';
-            $sql .= " ORDER BY " . $sortOrder['field'] . " " . $direction;
+            $result = parent::getInstance( self::getSettingsSection() )->getConn()->query("SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = '" . $fieldAndValue['value'] . " ORDER BY ".$sortOrder['field']." ". $sortOrder['order'] ."';");
         }
-        $statement = $pdo->prepare( $sql . ";" );
-        $statement->bindValue( ':value', $fieldAndValue['value'] );
-        $statement->execute();
+        else
+        {
+            $result = parent::getInstance( self::getSettingsSection() )->getConn()->query("SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = '" . $fieldAndValue['value'] . "';");
+        }
 
-        return self::convertFetchToAssociative($statement->fetchAll());
+        return self::convertFetchToAssociative($result->fetchAll());
     }
 
     /**
@@ -219,9 +217,6 @@ final class pdo extends Mysql implements IPdo
                                                     $where_value = IMysql::PLACE_WHERE_VALUE ): bool
     {
         $statement = parent::getInstance( self::getSettingsSection() )->getConn();
-        self::assertSqlIdentifier( $tablename );
-        self::assertSqlIdentifier( $column_name );
-        self::assertSqlIdentifier( $field_name );
         $query = "UPDATE " . $tablename . " SET " . $column_name . " = :" . $column_name . " WHERE " . $field_name . " = :". $field_name;
         $insert = $statement->prepare($query);
         $insert->bindParam( ':'.$column_name, $parameter_name );

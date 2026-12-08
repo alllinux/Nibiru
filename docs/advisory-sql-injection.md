@@ -47,33 +47,51 @@ server-side validation or sanitization of inbound request data; `required` /
 with any HTTP client. **Correct form usage does not protect against these
 injections.** The database boundary is the enforcement point.
 
-## The fix
+## The fix — additive only, existing behavior untouched
 
-- Every value position binds through parameterized statements:
-  `pg_query_params` (`$1..$n`) on the PostgreSQL path — new primitive
-  `Postgresql::queryParams()`; PDO prepared statements on the MySQL path —
-  new primitive `pdo::queryPrepared()`.
-- SQL identifiers (table/column names), which cannot be bound, are validated
-  against `^[a-zA-Z_][a-zA-Z0-9_]*$` and throw on violation
-  (`assertIdentifier` / `assertSqlIdentifier`). Identifiers originate from
-  model `TABLE` constants, never from request input; the guard enforces that.
-- The PostgreSQL UPDATE path was repaired (sentinel constants completed in
-  `IPsql`, `$n` placeholders) — signatures unchanged.
+Per the maintainer's compatibility policy, **no existing method body was
+changed** (one exception below). Applications written against the current
+behavior — including apps that pre-escape values to compensate for the raw
+concatenation — keep working bit-identically.
 
-## Also in this branch (hardening / completions, separable)
+- The vulnerable methods are marked **`@deprecated`** with pointers to their
+  safe replacements (IDE + static-analysis visible).
+- New, parameterized API was ADDED on the same level:
+  - connector: `Postgresql::queryParams()`,
+    `Postgresql::insertArrayIntoTableReturning()`,
+    `Postgresql::begin()/commit()/rollback()`;
+    the empty TODO stubs `fetchRowInArrayById()` / `getLastInsertedID()` are
+    now implemented (parameterized).
+  - adapter: missing IDb implementations `loadTableAsArray()`,
+    `selectDatasetByFieldWhere()` (parameterized), plus
+    `deleteEntryByFieldWhere()`, `selectRowByFieldWhereParams()`,
+    `insertRowReturningId()/insertRowReturning()`,
+    `beginTransaction()/commit()/rollback()`, and the protected override
+    points `tableName()`/`pkColumn()`.
+  - PDO path: `pdo::queryPrepared()` and `pdo::assertSqlIdentifier()`.
+- **The one changed body:** `Postgresql::updateFieldValueByWhere()`. Before
+  this release the method could never execute for ANY caller (calls with <=5
+  args fataled on undefined `IPsql::PLACE_AND_*` constant defaults; 7-arg
+  calls failed at `pg_prepare` because `?` placeholders are invalid in
+  PostgreSQL). Since no successful call site can exist, completing it (missing
+  `IPsql` constants added, `$n` placeholders) breaks nothing. Flagged for
+  explicit maintainer sign-off.
 
-- `Adapter\Postgresql\Db::pkColumn()` centralizes the existing PK policy
-  (`fields['id']` mapping, literal `'id'` fallback) behind one protected
-  override point. PK naming conventions (e.g. `<table>_id`) are runtime
-  policy and belong in the module/plugin layer, not the core adapter.
-- Race-free inserts: `insertRowReturningId()` / `insertRowReturning()`
-  (PostgreSQL `RETURNING`); `nextInsertIndex()` / `getLastInsertID()` carry
-  deprecation notes (MAX()-based, racy).
-- Transactions on the PostgreSQL adapter: `beginTransaction()/commit()/
-  rollback()` (connection is a process-wide singleton; the bracket spans all
-  models of a request). `IDb` deliberately unchanged.
-- TODO stubs implemented: `Postgresql::fetchRowInArrayById`,
-  `Postgresql::getLastInsertedID`, `Adapter\Postgresql\Db::selectRowByFieldWhere`.
+## Migration guide
+
+| Deprecated | Replacement |
+|---|---|
+| `Postgresql::fetchRowInArrayByWhere` | `Postgresql::queryParams` / adapter `selectDatasetByFieldWhere` |
+| `Postgresql::insertArrayIntoTable` | `Postgresql::insertArrayIntoTableReturning` |
+| adapter `selectRowsetById` / `deleteEntryById` | `selectDatasetByFieldWhere` / `deleteEntryByFieldWhere` with the explicit pk field |
+| adapter `selectFieldByFieldValue` / `deleteEntryByFieldValue` | `selectDatasetByFieldWhere` / `deleteEntryByFieldWhere` |
+| adapter `nextInsertIndex` / `getLastInsertID` | `insertRowReturningId` / `insertRowReturning` |
+| `pdo::selectDatasetByFieldAndValue` | `pdo::queryPrepared` |
+| `Adapter\MySQL\Db::loadPasswordByUsername` | `pdo::queryPrepared` with bound `:user`/`:key` |
+
+Note for migrating apps that pre-escape values as a workaround for the
+concatenating methods: remove the pre-escaping when switching to the
+parameterized API, or values will be stored double-escaped.
 
 ## Known issue deliberately NOT fixed here
 

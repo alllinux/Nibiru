@@ -44,23 +44,17 @@ abstract class Db implements IDb
     }
 
     /**
+     * @deprecated SQL injection in the AUTHENTICATION path: the username is
+     *             concatenated raw into the query and the DES pepper is
+     *             interpolated into the SQL text (visible in query logs).
+     *             Use Pdo::queryPrepared() with bound :user and :key instead —
+     *             parameterized and faster at runtime (prepared statement).
      * @param bool $user_name
      * @return mixed
      */
     public function loadPasswordByUsername( $user_name = false )
     {
-        // Security (CWE-89): the username is attacker-supplied on every login —
-        // it binds as :user now; the DES pepper binds as :key instead of being
-        // interpolated into the SQL text (kept out of query logs/errors).
-        $pass = Pdo::assertSqlIdentifier( self::getTable()['fields']['user_pass'] );
-        $user = Pdo::assertSqlIdentifier( self::getTable()['fields']['user_name'] );
-        $result = Pdo::queryPrepared(
-            "SELECT DES_DECRYPT(" . $pass . ", :key) AS " . $pass . " FROM user WHERE " . $user . " = :user;",
-            array(
-                ':key'  => \Nibiru\Config::getInstance()->getConfig()[\Nibiru\View::NIBIRU_SECURITY]["password_hash"],
-                ':user' => $user_name,
-            )
-        );
+        $result = Pdo::query("SELECT DES_DECRYPT(".self::getTable()['fields']['user_pass'].", '" . \Nibiru\Config::getInstance()->getConfig()[\Nibiru\View::NIBIRU_SECURITY]["password_hash"] . "') AS ".self::getTable()['fields']['user_pass']." FROM user WHERE " . self::getTable()['fields']['user_name']. " = '" . $user_name . "';");
         return array_shift($result);
     }
 

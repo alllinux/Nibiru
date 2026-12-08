@@ -5,12 +5,6 @@ namespace Nibiru;
  * User: kasdorf
  * Date: 08.12.17
  * Time: 11:52
- *
- * Security note (CWE-89): every value-carrying path in this connector runs
- * through queryParams() / pg_query_params placeholders ($1..$n). Identifiers
- * (table/column names) cannot be parameterized in SQL; they are validated
- * against assertIdentifier() instead — identifiers come from model TABLE
- * constants, never from request input, the guard enforces exactly that.
  */
 
 class Postgresql extends Psql implements IPostgresql
@@ -25,40 +19,6 @@ class Postgresql extends Psql implements IPostgresql
     private static function getSettingsSection()
     {
         return self::$section;
-    }
-
-    /**
-     * @desc guards SQL identifiers (table/column names) that cannot be bound
-     *       as parameters; throws instead of ever interpolating free text.
-     * @param string $identifier
-     * @return string
-     * @throws \InvalidArgumentException
-     */
-    private static function assertIdentifier( $identifier )
-    {
-        if( !is_string( $identifier ) || !preg_match( '/^[a-zA-Z_][a-zA-Z0-9_]*$/', $identifier ) )
-        {
-            throw new \InvalidArgumentException( 'invalid SQL identifier: ' . print_r( $identifier, true ) );
-        }
-        return $identifier;
-    }
-
-    /**
-     * @desc coerces PHP values into shapes pg_query_params renders correctly
-     *       (bool would otherwise bind as "" for false).
-     * @param array $params
-     * @return array
-     */
-    private static function coerceParams( $params = array() )
-    {
-        foreach( $params as $key => $value )
-        {
-            if( is_bool( $value ) )
-            {
-                $params[$key] = $value ? 't' : 'f';
-            }
-        }
-        return $params;
     }
 
     /**
@@ -87,40 +47,11 @@ class Postgresql extends Psql implements IPostgresql
     }
 
     /**
-     * @desc parameterized query primitive: placeholders $1..$n bound via
-     *       pg_query_params, result shape identical to query(). This is the
-     *       path every value-carrying connector method uses — and the public
-     *       primitive module code should use instead of hand-rolled
-     *       connections (the former ShopDb/GastroDb workaround).
-     * @param string $sql
-     * @param array $params
-     * @return array
-     * @throws \RuntimeException
-     */
-    public static function queryParams( $sql = IPsql::PLACE_NO_QUERY, $params = array() )
-    {
-        $conn   = parent::getInstance( self::getSettingsSection() )->getConn();
-        $result = \pg_query_params( $conn, $sql, self::coerceParams( $params ) );
-        if( $result === false )
-        {
-            throw new \RuntimeException( 'queryParams failed: ' . \pg_last_error( $conn ) );
-        }
-        $all = array();
-        while( $row = \pg_fetch_assoc( $result ) )
-        {
-            $all[] = $row;
-        }
-        return $all;
-    }
-
-    /**
-     * @desc fetches one row by the table primary key (was TODO); the column
-     *       is resolved from information_schema so the method works with any
-     *       primary-key naming.
+     * @desc fetches one row by the table primary key (was an empty TODO stub);
+     *       the pk column is resolved from the catalog, parameterized.
      */
     public static function fetchRowInArrayById($tablename = IPsql::PLACE_TABLE_NAME, $id = IPsql::NO_ID)
     {
-        self::assertIdentifier( $tablename );
         $pk = self::queryParams(
             "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = $1::regclass AND i.indisprimary;",
             array( $tablename )
@@ -129,51 +60,64 @@ class Postgresql extends Psql implements IPostgresql
         {
             return array();
         }
-        $column = self::assertIdentifier( $pk[0]['attname'] );
-        return self::queryParams( "SELECT * FROM " . $tablename . " WHERE " . $column . " = $1;", array( $id ) );
+        return self::queryParams( "SELECT * FROM " . $tablename . " WHERE " . $pk[0]['attname'] . " = $1;", array( $id ) );
     }
 
+    /**
+     * @deprecated SQL injection: the search value is concatenated raw into the
+     *             WHERE clause (CWE-89, see docs/advisory-sql-injection.md).
+     *             Use queryParams() — parameterized and faster at runtime
+     *             (no string assembly, native pg_query_params).
+     */
     public static function fetchRowInArrayByWhere($tablename = IPsql::PLACE_TABLE_NAME,
                                                   $column_name = IPsql::PLACE_COLUMN_NAME,
                                                   $parameter_name = IPsql::PLACE_SEARCH_TERM)
     {
-        self::assertIdentifier( $tablename );
-        self::assertIdentifier( $column_name );
-        return self::queryParams( "SELECT * FROM " . $tablename . " WHERE " . $column_name . " = $1;", array( $parameter_name ) );
+        return self::query("SELECT * FROM " . $tablename . " WHERE " . $column_name . "='" . $parameter_name . "';");
     }
 
     /**
-     * @desc returns the last value of the given sequence (was TODO). For
-     *       insert-and-know-the-id flows prefer insertArrayIntoTableReturning.
+     * @desc returns the last value of the given sequence (was an empty TODO
+     *       stub). For insert-and-know-the-id flows prefer
+     *       insertArrayIntoTableReturning().
      */
     public static function getLastInsertedID($sequence_name = IPsql::PLACE_TABLE_NAME)
     {
-        self::assertIdentifier( $sequence_name );
         $result = self::queryParams( "SELECT last_value AS id FROM " . $sequence_name . ";" );
         return $result === array() ? false : $result[0]['id'];
     }
 
     public static function fetchTableFieldsAsArray($tablename = IPsql::PLACE_TABLE_NAME)
     {
-        self::assertIdentifier( $tablename );
         $columns = array();
-        $result  = self::queryParams(
-            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1;",
-            array( $tablename )
-        );
-        foreach( $result as $row )
+        $sqlFieldNames = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '" . $tablename . "';";
+        $result = \pg_query($sqlFieldNames);
+        $result = \pg_fetch_all_columns($result, 1);
+        for($i=0;$row=\pg_fetch_object($result, $i);$i++)
         {
-            $columns[] = $row['column_name'];
+            foreach ($row as $key=>$entry)
+            {
+                if(self::FILTER_COLUMN_NAME == $key)
+                {
+                    $columns[] = $entry;
+                }
+            }
         }
         return $columns;
     }
 
     public static function fetchTableAsArray($tablename = IPsql::PLACE_TABLE_NAME)
     {
-        self::assertIdentifier( $tablename );
         return self::query("SELECT * FROM " . $tablename . ";");
     }
 
+    /**
+     * @desc UPDATE one field by WHERE (optional AND). NOTE: before 1.0.2 this
+     *       method could never execute — any call with <=5 args fataled on the
+     *       undefined IPsql::PLACE_AND_* defaults, and 7-arg calls failed at
+     *       pg_prepare ('?' placeholders; PostgreSQL requires $n). Since no
+     *       caller could ever have succeeded, completing it breaks nothing.
+     */
     public static function updateFieldValueByWhere( $tablename = IPsql::PLACE_TABLE_NAME,
                                                     $field_name = IPsql::PLACE_FIELD_NAME,
                                                     $field_value = IPsql::PLACE_FIELD_VALUE,
@@ -184,12 +128,8 @@ class Postgresql extends Psql implements IPostgresql
     {
         if(is_string($field_name))
         {
-            self::assertIdentifier( $tablename );
-            self::assertIdentifier( $field_name );
-            self::assertIdentifier( $where_name );
             if($and_name!=IPsql::PLACE_AND_NAME)
             {
-                self::assertIdentifier( $and_name );
                 self::queryParams(
                     'UPDATE ' . $tablename . ' SET ' . $field_name . ' = $1 WHERE ' . $where_name . ' = $2 AND ' . $and_name . ' = $3;',
                     array( $field_value, $where_value, $and_value )
@@ -209,42 +149,127 @@ class Postgresql extends Psql implements IPostgresql
                                                 $array_name = IPsql::PLACE_ARRAY_NAME,
                                                 $encrypted = IPsql::PLACE_DES_ENCRYPT)
     {
-        self::assertIdentifier( $tablename );
         if(array_key_exists(0, $array_name))
         {
             foreach( $array_name as $entry )
             {
-                self::insertSingleRow( $tablename, $entry );
+                $field_names = array_keys( $entry );
+                $numItems = sizeof( $field_names );
+                $i = 0;
+                $row = " ( ";
+                foreach( $field_names as $field )
+                {
+                    if( ++$i === $numItems )
+                    {
+                        $row .= $field;
+                    }
+                    else
+                    {
+                        $row .= $field . ", ";
+                    }
+                }
+                $i = 0;
+                $row .= " ) VALUES ( ";
+                foreach ( $entry as $field )
+                {
+                    if( ++$i === $numItems )
+                    {
+                        $row .= "'" . $field . "'";
+                    }
+                    else
+                    {
+                        $row .= "'" . $field . "', ";
+                    }
+                }
+                $row .= " )";
+                $sql = 'INSERT INTO ' . $tablename . $row . ';';
+                \pg_exec(parent::getInstance( self::getSettingsSection() )->getConn(), $sql);
             }
         }
         else
         {
-            self::insertSingleRow( $tablename, $array_name );
+            $field_names = array_keys($array_name);
+            $numItems = sizeof($field_names);
+            $i = 0;
+            $row = " ( ";
+            foreach( $field_names as $field )
+            {
+                if( ++$i === $numItems )
+                {
+                    $row .= $field;
+                }
+                else
+                {
+                    $row .= $field . ", ";
+                }
+            }
+            $row .= " ) VALUES ( ";
+            $i = 0;
+            foreach ( $array_name as $entry )
+            {
+                if( ++$i === $numItems )
+                {
+                    $row .= "'" . $entry . "'";
+                }
+                else
+                {
+                    $row .= "'" . $entry . "', ";
+                }
+            }
+            $row .= " )";
+            $sql = 'INSERT INTO ' . $tablename . $row . ';';
+
+            \pg_exec(parent::getInstance( self::getSettingsSection() )->getConn(), $sql);
         }
     }
 
-    /**
-     * @desc inserts one row and returns the stored row (RETURNING *) — the
-     *       race-free replacement for SELECT MAX based id retrieval.
-     * @param string $tablename
-     * @param array $row
-     * @return array the inserted row as associative array
-     */
-    public static function insertArrayIntoTableReturning( $tablename = IPsql::PLACE_TABLE_NAME, $row = array() )
+    public static function truncateTable($tablename = IPsql::PLACE_TABLE_NAME)
     {
-        self::assertIdentifier( $tablename );
-        $result = self::insertSingleRow( $tablename, $row, true );
-        return $result === array() ? array() : $result[0];
+        \pg_exec(parent::getInstance( self::getSettingsSection() )->getConn(), "DELETE FROM " . $tablename . ";");
     }
 
     /**
-     * @desc shared parameterized INSERT builder for both public insert paths.
-     * @param string $tablename  validated by the callers
-     * @param array  $row        column => value
-     * @param bool   $returning  append RETURNING *
+     * @desc parameterized query primitive: placeholders $1..$n bound via
+     *       pg_query_params, result shape identical to query(). The safe path
+     *       for every value-carrying statement — and the primitive module code
+     *       should use instead of hand-rolled connections.
+     * @param string $sql
+     * @param array $params
      * @return array
+     * @throws \RuntimeException
      */
-    private static function insertSingleRow( $tablename, $row, $returning = false )
+    public static function queryParams( $sql = IPsql::PLACE_NO_QUERY, $params = array() )
+    {
+        foreach( $params as $key => $value )
+        {
+            if( is_bool( $value ) )
+            {
+                $params[$key] = $value ? 't' : 'f';
+            }
+        }
+        $conn   = parent::getInstance( self::getSettingsSection() )->getConn();
+        $result = \pg_query_params( $conn, $sql, $params );
+        if( $result === false )
+        {
+            throw new \RuntimeException( 'queryParams failed: ' . \pg_last_error( $conn ) );
+        }
+        $all = array();
+        while( $row = \pg_fetch_assoc( $result ) )
+        {
+            $all[] = $row;
+        }
+        return $all;
+    }
+
+    /**
+     * @desc inserts one row parameterized and returns the stored row
+     *       (RETURNING *) — the race-free, injection-free replacement for
+     *       insertArrayIntoTable() + SELECT MAX.
+     * @param string $tablename
+     * @param array $row column => value
+     * @return array the inserted row as associative array
+     */
+    public static function insertArrayIntoTableReturning( $tablename = IPsql::PLACE_TABLE_NAME, $row = array() )
     {
         $columns      = array();
         $placeholders = array();
@@ -252,14 +277,15 @@ class Postgresql extends Psql implements IPostgresql
         $position     = 0;
         foreach( $row as $column => $value )
         {
-            $columns[]      = self::assertIdentifier( $column );
+            $columns[]      = $column;
             $placeholders[] = '$' . ++$position;
             $values[]       = $value;
         }
-        $sql = 'INSERT INTO ' . $tablename
-             . ' ( ' . implode( ', ', $columns ) . ' ) VALUES ( ' . implode( ', ', $placeholders ) . ' )'
-             . ( $returning ? ' RETURNING *' : '' ) . ';';
-        return self::queryParams( $sql, $values );
+        $result = self::queryParams(
+            'INSERT INTO ' . $tablename . ' ( ' . implode( ', ', $columns ) . ' ) VALUES ( ' . implode( ', ', $placeholders ) . ' ) RETURNING *;',
+            $values
+        );
+        return $result === array() ? array() : $result[0];
     }
 
     /**
@@ -280,12 +306,6 @@ class Postgresql extends Psql implements IPostgresql
     public static function rollback()
     {
         self::query( 'ROLLBACK;' );
-    }
-
-    public static function truncateTable($tablename = IPsql::PLACE_TABLE_NAME)
-    {
-        self::assertIdentifier( $tablename );
-        \pg_exec(parent::getInstance( self::getSettingsSection() )->getConn(), "DELETE FROM " . $tablename . ";");
     }
 
 }
