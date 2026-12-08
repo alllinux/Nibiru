@@ -4,7 +4,7 @@
     </a>
     <div class="iconav-slider">
         <ul class="nav nav-pills iconav-nav">
-            {foreach $navigationJson as $naventry}
+            {foreach $navigation as $naventry}
                 <li >
                     {if 'onclick'|array_key_exists:$naventry}
                             <a title="{$naventry.tooltip}" data-toggle="tooltip" data-placement="right" data-container="body" onclick="{$naventry.onclick}">
