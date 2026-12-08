@@ -87,21 +87,29 @@ class Postgresql extends Psql implements IPostgresql
         return $result === array() ? false : $result[0]['id'];
     }
 
+    /**
+     * @desc REPAIRED body (flagged for owner sign-off): the previous
+     *       implementation could never return a column — it called
+     *       pg_query() without a connection, requested field index 1 of a
+     *       one-column result (ValueError on PHP 8, false + warning on
+     *       PHP 7), iterated pg_fetch_object() over that non-result, and
+     *       filtered on FILTER_COLUMN_NAME ("COLUMN_NAME") although
+     *       PostgreSQL returns lowercase "column_name" — so every call on
+     *       every PHP version yielded an empty array plus warnings. No
+     *       caller could ever have succeeded; repairing the body is
+     *       therefore compatible by the same proof as
+     *       updateFieldValueByWhere.
+     */
     public static function fetchTableFieldsAsArray($tablename = IPsql::PLACE_TABLE_NAME)
     {
         $columns = array();
-        $sqlFieldNames = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '" . $tablename . "';";
-        $result = \pg_query($sqlFieldNames);
-        $result = \pg_fetch_all_columns($result, 1);
-        for($i=0;$row=\pg_fetch_object($result, $i);$i++)
+        $result  = self::queryParams(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1;",
+            array( $tablename )
+        );
+        foreach( $result as $row )
         {
-            foreach ($row as $key=>$entry)
-            {
-                if(self::FILTER_COLUMN_NAME == $key)
-                {
-                    $columns[] = $entry;
-                }
-            }
+            $columns[] = $row['column_name'];
         }
         return $columns;
     }
