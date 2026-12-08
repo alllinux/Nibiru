@@ -10,12 +10,20 @@ use Nibiru\Adapter\IDb;
  * User: kasdorf
  * Date: 17.01.18
  * Time: 09:01
+ *
+ * Security + correctness notes:
+ *  - value-carrying paths are parameterized via Postgresql::queryParams (CWE-89);
+ *  - table state is keyed per concrete model class (static::class) — the former
+ *    single shared static made concurrent models clobber each other's TABLE
+ *    config (backport of the evolved surrealm core);
+ *  - pkColumn() honors the house convention <table>_id with 'id' kept as the
+ *    explicit-mapping and last-resort fallback.
  */
 abstract class Db implements IDb
 {
 
     /**
-     * @desc class parameters
+     * @desc class parameters — table config per concrete model class
      */
     private static $table = array();
     private $_multithreatCount = 0;
@@ -36,7 +44,7 @@ abstract class Db implements IDb
      */
     private static function getTable()
     {
-        return self::$table;
+        return self::$table[static::class] ?? ( defined( static::class . '::TABLE' ) ? static::TABLE : array() );
     }
 
     /**
@@ -45,11 +53,33 @@ abstract class Db implements IDb
      */
     private static function setTable( $table )
     {
-        self::$table = $table;
+        self::$table[static::class] = $table;
     }
 
     /**
-     * @desc Selects a rowset by the dataset id
+     * @desc physical table name of the concrete model
+     * @return string
+     */
+    protected static function tableName()
+    {
+        return self::getTable()['table'] ?? '';
+    }
+
+    /**
+     * @desc physical primary-key column of the concrete model: explicit 'id'
+     *       mapping first (legacy tables), then the <table>_id convention,
+     *       literal 'id' as last resort.
+     * @return string
+     */
+    protected static function pkColumn()
+    {
+        $table      = self::getTable();
+        $convention = ( $table['table'] ?? '' ) . '_id';
+        return $table['fields']['id'] ?? ( $table['fields'][$convention] ?? 'id' );
+    }
+
+    /**
+     * @desc Selects a rowset by the dataset primary key
      * @param bool $id
      * @return array|mixed
      * @throws \Exception
@@ -58,7 +88,7 @@ abstract class Db implements IDb
     {
         try
         {
-            return Postgresql::query("SELECT * FROM " . self::getTable()['table'] . " WHERE " . self::getTable()['fields']['id'] . " = " . $id . ";" );
+            return Postgresql::queryParams( "SELECT * FROM " . self::tableName() . " WHERE " . self::pkColumn() . " = $1;", array( $id ) );
         }
         catch (\Exception $e)
         {
@@ -90,13 +120,54 @@ abstract class Db implements IDb
                     $fields .= $field . ", ";
                 }
             }
-            return Postgresql::query("SELECT " . $fields . "FROM " . self::getTable()['table'] . ";");
+            return Postgresql::query("SELECT " . $fields . "FROM " . self::tableName() . ";");
         }
         catch(\Exception $e)
         {
             throw new \Exception(print_r($e, true));
         }
 
+    }
+
+    /**
+     * @desc inserts one row and returns its primary-key value (RETURNING) —
+     *       race-free replacement for MAX(id)-based id retrieval.
+     * @param array $row column => value
+     * @return int
+     */
+    public function insertRowReturningId( array $row )
+    {
+        $stored = Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
+        return (int)( $stored[self::pkColumn()] ?? 0 );
+    }
+
+    /**
+     * @desc inserts one row and returns the full stored row (RETURNING *).
+     * @param array $row column => value
+     * @return array
+     */
+    public function insertRowReturning( array $row )
+    {
+        return Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
+    }
+
+    /**
+     * @desc opens a transaction; the connector connection is a process-wide
+     *       singleton, so the bracket covers every model in the request.
+     */
+    public function beginTransaction()
+    {
+        Postgresql::begin();
+    }
+
+    public function commit()
+    {
+        Postgresql::commit();
+    }
+
+    public function rollback()
+    {
+        Postgresql::rollback();
     }
 
     public function insertRowsetById($rowset = array(), $id = false)
@@ -165,17 +236,17 @@ abstract class Db implements IDb
         {
             if(!empty($mfields))
             {
-                $result = Postgresql::query("SELECT " . $fields . ", " . $mfields . " FROM " . self::getTable()['table']);
+                $result = Postgresql::query("SELECT " . $fields . ", " . $mfields . " FROM " . self::tableName());
             }
             else
             {
-                $result = Postgresql::query("SELECT " . $fields . " FROM " . self::getTable()['table']);
+                $result = Postgresql::query("SELECT " . $fields . " FROM " . self::tableName());
             }
         }
 
         if(!empty($mfields) && empty($fields))
         {
-            $result = Postgresql::query("SELECT " . $mfields . " FROM " . self::getTable()['table']);
+            $result = Postgresql::query("SELECT " . $mfields . " FROM " . self::tableName());
         }
         return $result;
     }
@@ -183,6 +254,7 @@ abstract class Db implements IDb
     /**
      * @desc Gets the next dataset ID for insertation, if the dataset should be iterated and not be related to the last insert id because that one is already
      *       present it can also be iterated
+     * @deprecated racy (MAX+1 without lock) — prefer insertRowReturningId()
      * @param bool $iterate
      * @return int|mixed|null
      */
@@ -190,7 +262,8 @@ abstract class Db implements IDb
     {
         if(!$iterate)
         {
-            $cur = array_shift(Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';'));
+            $pk  = self::pkColumn();
+            $cur = array_shift(Postgresql::query('SELECT MAX(' . $pk . ') AS id FROM ' . self::tableName() . ';'));
             if(empty(array_filter($cur)))
             {
                 $cur["id"] = 1;
@@ -215,7 +288,7 @@ abstract class Db implements IDb
      */
     public function selectRowsetByFieldValue( $fieldValue = array() )
     {
-        return Postgresql::fetchRowInArrayByWhere(self::getTable()['table'], $fieldValue['field'], $fieldValue['value']);
+        return Postgresql::fetchRowInArrayByWhere(self::tableName(), $fieldValue['field'], $fieldValue['value']);
     }
 
     /**
@@ -225,7 +298,10 @@ abstract class Db implements IDb
      */
     public function selectFieldByFieldValue( $fieldValue = array() )
     {
-        return Postgresql::query("SELECT " . $fieldValue['field'] . " FROM " . self::getTable()['table'] . " WHERE " . $fieldValue['field'] . " = '" . $fieldValue['value'] . "';");
+        return Postgresql::queryParams(
+            "SELECT " . $fieldValue['field'] . " FROM " . self::tableName() . " WHERE " . $fieldValue['field'] . " = $1;",
+            array( $fieldValue['value'] )
+        );
     }
 
     /**
@@ -233,18 +309,18 @@ abstract class Db implements IDb
      */
     public function truncateTable()
     {
-        Postgresql::query('DELETE FROM ' . self::getTable()['table'] . ';');
+        Postgresql::query('DELETE FROM ' . self::tableName() . ';');
     }
 
     /**
-     * @desc deletes entry by ID from the database
+     * @desc deletes entry by primary key from the database
      * @param bool $id
      */
     public function deleteEntryById( $id = false )
     {
         if($id)
         {
-            Postgresql::query('DELETE FROM ' . self::getTable()['table'] . ' WHERE id = ' . $id . ';' );
+            Postgresql::queryParams('DELETE FROM ' . self::tableName() . ' WHERE ' . self::pkColumn() . ' = $1;', array( $id ) );
         }
     }
 
@@ -256,7 +332,7 @@ abstract class Db implements IDb
     {
         if(array_key_exists('field', $fieldValue))
         {
-            Postgresql::query("DELETE FROM " . self::getTable()['table'] . " WHERE " . $fieldValue["field"] . " = '" . $fieldValue["value"] . "'" );
+            Postgresql::queryParams("DELETE FROM " . self::tableName() . " WHERE " . $fieldValue["field"] . " = $1;", array( $fieldValue["value"] ) );
         }
     }
 
@@ -271,11 +347,11 @@ abstract class Db implements IDb
         if(sizeof($sortfield)>0)
         {
             $name = implode(', ', $sortfield['name']);
-            $result = Postgresql::query('SELECT * FROM ' . self::getTable()['table'] . ' ORDER BY ' . $name . ' ' . $sortfield['order']. ';');
+            $result = Postgresql::query('SELECT * FROM ' . self::tableName() . ' ORDER BY ' . $name . ' ' . $sortfield['order']. ';');
         }
         else
         {
-            $result = Postgresql::query('SELECT * FROM ' . self::getTable()['table'] . ';');
+            $result = Postgresql::query('SELECT * FROM ' . self::tableName() . ';');
         }
         return $result;
     }
@@ -295,6 +371,7 @@ abstract class Db implements IDb
 
     /**
      * @desc returns the last inserted id from the corresponding table Model
+     * @deprecated MAX()-based and racy — prefer insertRowReturningId()
      * @return mixed
      */
     public function getLastInsertID( $sequences = false )
@@ -304,13 +381,13 @@ abstract class Db implements IDb
         {
             if(!$sequences)
             {
-                $result = Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';');
+                $result = Postgresql::query('SELECT MAX(' . self::pkColumn() . ') AS id FROM ' . self::tableName() . ';');
                 return array_shift($result)["id"];
             }
             else
             {
                 //Limbas sequence abfragen
-                Postgresql::query('SELECT last_value AS id FROM seq_' . self::getTable()['table'] . '_id ;');
+                $result = Postgresql::query('SELECT last_value AS id FROM seq_' . self::tableName() . '_id ;');
                 return array_shift($result)["id"];
             }
         }
@@ -326,7 +403,7 @@ abstract class Db implements IDb
      */
     public function insertedRowCount()
     {
-        $result = Postgresql::query("SELECT count(*) as sum FROM " . self::getTable()['table'] . ";");
+        $result = Postgresql::query("SELECT count(*) as sum FROM " . self::tableName() . ";");
         return array_shift($result)['sum'];
     }
 
@@ -336,8 +413,10 @@ abstract class Db implements IDb
      */
     public function getAllColumnsAsArray()
     {
-        $result = Postgresql::query("SELECT * FROM information_schema.columns WHERE table_schema = 'public' AND table_name   = '" . self::getTable()['table'] . "';");
-        return $result;
+        return Postgresql::queryParams(
+            "SELECT * FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1;",
+            array( self::tableName() )
+        );
     }
 
     public function loadPasswordByUsername( $user_name = false )
@@ -352,7 +431,7 @@ abstract class Db implements IDb
      */
     public function selectRowByFieldWhere( $field = array() )
     {
-        //TODO: Implement the posgtes query
-        //return Pdo::fetchRowInArrayByWhere(self::$table['table'], $field['field'], $field['value']);
+        $result = Postgresql::fetchRowInArrayByWhere( self::tableName(), $field['field'], $field['value'] );
+        return $result[0] ?? null;
     }
 }
