@@ -152,9 +152,17 @@ final class pdo extends Mysql implements IPdo
      *             emits malformed SQL (closing quote after the ORDER BY
      *             tokens). Use queryPrepared() — parameterized and faster at
      *             runtime (prepared statement, no string assembly).
+     *             Column key: this method historically read only
+     *             $fieldAndValue['name'], while the IDb adapter contract
+     *             forwards ['field' => ...] — so the MySQL adapter's
+     *             selectDatasetByFieldWhere() could never produce valid SQL
+     *             (undefined key + "WHERE  = 'x'" syntax error on every
+     *             call). Both keys are accepted now; 'name' callers are
+     *             unchanged (flagged for owner sign-off).
      */
     public static function selectDatasetByFieldAndValue($tablename = self::PLACE_TABLE_NAME, $fieldAndValue = array(), $sortOrder = false )
     {
+        $fieldAndValue['name'] = $fieldAndValue['name'] ?? $fieldAndValue['field'] ?? '';
         if(is_array($sortOrder))
         {
             $result = parent::getInstance( self::getSettingsSection() )->getConn()->query("SELECT * FROM " . $tablename . " WHERE " . $fieldAndValue['name'] . " = '" . $fieldAndValue['value'] . " ORDER BY ".$sortOrder['field']." ". $sortOrder['order'] ."';");
