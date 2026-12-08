@@ -5,7 +5,7 @@ namespace Nibiru;
  * Class    Module
  * @project src
  * @desc    This is a PHP class file, please specify the use
- * @author  stephan - Maschinen Stockert Großhandels GmbH
+ * @author  Stephan Kasdorf
  * @date    27.03.24
  * @time    11:39
  * @package Nibiru
