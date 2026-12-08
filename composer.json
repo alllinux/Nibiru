@@ -21,7 +21,7 @@
   },
   "require": {
     "php": ">=8.2.0",
-    "smarty/smarty": "^3.1",
+    "smarty/smarty": "^4.5.8",
     "phpmailer/phpmailer": "^6.9.1",
     "dasprid/enum": "^1.0.3",
     "mevdschee/php-crud-api": "^2.14",

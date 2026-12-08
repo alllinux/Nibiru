@@ -7,7 +7,7 @@
     <meta name="robots" content="{$metaRobots|default:'noindex, follow'}">
     <meta name="description" content="{$errorMessage|default:'Die angeforderte Seite konnte leider nicht gefunden werden.'}">
     {foreach item=style from=$css}
-        <link href="{$style.path}"{foreach from=$style.css key=k item=v} {$k}="{$v}"{/foreach}>
+        <link href="{$style}" rel="stylesheet">
     {/foreach}
     {* [PLEASE SPECIFY] your favicon: *}
     <link rel="shortcut icon" href="/public/images/favicon.png" sizes="72x72">
@@ -81,7 +81,7 @@
 
 <!-- Minimal scripts -->
 {foreach item=script from=$js}
-    <script src="{$script.path}" type="{$script.js.type|default:'text/javascript'}"{if isset($script.js.defer) && $script.js.defer} defer{/if}></script>
+    <script src="{$script}"></script>
 {/foreach}
 </body>
 </html>
