@@ -409,7 +409,7 @@ abstract class Db implements IDb
      */
     public function loadTableAsArray()
     {
-        return Postgresql::fetchTableAsArray( self::tableName() );
+        return Postgresql::fetchTableAsArray( static::tableName() );
     }
 
     /**
@@ -421,7 +421,7 @@ abstract class Db implements IDb
     public function selectDatasetByFieldWhere( $fieldWhere = array(), $sortOrder = false )
     {
         return Postgresql::queryParams(
-            "SELECT * FROM " . self::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            "SELECT * FROM " . static::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
             array( $fieldWhere['value'] )
         );
     }
@@ -434,7 +434,7 @@ abstract class Db implements IDb
     public function deleteEntryByFieldWhere( $fieldWhere = array() )
     {
         Postgresql::queryParams(
-            "DELETE FROM " . self::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            "DELETE FROM " . static::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
             array( $fieldWhere['value'] )
         );
     }
@@ -458,8 +458,8 @@ abstract class Db implements IDb
      */
     public function insertRowReturningId( array $row )
     {
-        $stored = Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
-        return (int)( $stored[self::pkColumn()] ?? 0 );
+        $stored = Postgresql::insertArrayIntoTableReturning( static::tableName(), $row );
+        return (int)( $stored[static::pkColumn()] ?? 0 );
     }
 
     /**
@@ -470,7 +470,7 @@ abstract class Db implements IDb
      */
     public function insertRowReturning( array $row )
     {
-        return Postgresql::insertArrayIntoTableReturning( self::tableName(), $row );
+        return Postgresql::insertArrayIntoTableReturning( static::tableName(), $row );
     }
 
     /**
@@ -527,7 +527,7 @@ abstract class Db implements IDb
         }
         $params[] = $id;
         Postgresql::queryParams(
-            'UPDATE ' . self::tableName() . ' SET ' . implode( ', ', $set ) . ' WHERE ' . self::pkColumn() . ' = $' . $n,
+            'UPDATE ' . static::tableName() . ' SET ' . implode( ', ', $set ) . ' WHERE ' . static::pkColumn() . ' = $' . $n,
             $params
         );
         return true;
@@ -552,7 +552,7 @@ abstract class Db implements IDb
             throw new \InvalidArgumentException("FATAL ERROR in main CORE updateRowByFieldWhere: Invalid column name");
         }
         Postgresql::queryParams(
-            'UPDATE ' . self::tableName() . ' SET ' . $rowfield . ' = $1 WHERE ' . $wherefield . ' = $2',
+            'UPDATE ' . static::tableName() . ' SET ' . $rowfield . ' = $1 WHERE ' . $wherefield . ' = $2',
             array( $rowvalue, $wherevalue )
         );
         return true;
@@ -569,7 +569,7 @@ abstract class Db implements IDb
     public function lastInsertId()
     {
         $result = Postgresql::queryParams(
-            'SELECT MAX(' . self::pkColumn() . ') AS id FROM ' . self::tableName(),
+            'SELECT MAX(' . static::pkColumn() . ') AS id FROM ' . static::tableName(),
             array()
         );
         return array_shift( $result )['id'];
@@ -609,7 +609,7 @@ abstract class Db implements IDb
                 $params[]  = $value;
             }
             Postgresql::queryParams(
-                'INSERT INTO ' . self::tableName() . ' (' . implode( ', ', $columns ) . ') VALUES (' . implode( ', ', $places ) . ')',
+                'INSERT INTO ' . static::tableName() . ' (' . implode( ', ', $columns ) . ') VALUES (' . implode( ', ', $places ) . ')',
                 $params
             );
         }
@@ -630,7 +630,7 @@ abstract class Db implements IDb
             throw new \InvalidArgumentException("FATAL ERROR in main CORE deleteRowById: Invalid ID value. Must be a positive number.");
         }
         Postgresql::queryParams(
-            'DELETE FROM ' . self::tableName() . ' WHERE ' . self::pkColumn() . ' = $1',
+            'DELETE FROM ' . static::tableName() . ' WHERE ' . static::pkColumn() . ' = $1',
             array( $id )
         );
         return true;
