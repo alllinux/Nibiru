@@ -4,14 +4,14 @@
     </a>
     <div class="iconav-slider">
         <ul class="nav nav-pills iconav-nav">
-            {foreach $navigationJson as $naventry}
+            {foreach $navigation as $naventry}
                 <li >
-                    {if 'onclick'|array_key_exists:$naventry}
+                    {if isset($naventry.onclick)}
                             <a title="{$naventry.tooltip}" data-toggle="tooltip" data-placement="right" data-container="body" onclick="{$naventry.onclick}">
                                 <span class="{$naventry.icon}"></span>
                                 <small class="iconav-nav-label visible-xs-block">{$naventry.title}</small>
                             </a>
-                    {elseif 'link'|array_key_exists:$naventry}
+                    {elseif isset($naventry.link)}
                             <a href="{$naventry.link}" title="{$naventry.tooltip}" data-toggle="tooltip" data-placement="right" data-container="body">
                                 <span class="{$naventry.icon}"></span>
                                 <small class="iconav-nav-label visible-xs-block">{$naventry.title}</small>

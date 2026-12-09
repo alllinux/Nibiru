@@ -31,7 +31,7 @@ final class Debug
 
     public function __construct()
     {
-        Controller::getInstance()->varname(View::getInstance()->getEngine(), array('ndbinfo' => Messages::msg_bottom_bar()));
+        Controller::getInstance()->varname(View::getInstance()->getEngine(), array('ndbinfo' => self::msg_bottom_bar()));
         $this->_setRequestData();
         $this->_setPostData();
         $this->_setGetData();
@@ -86,7 +86,7 @@ final class Debug
         }
         else
         {
-            $this->_raw_output = Messages::msg_raw_output();
+            $this->_raw_output = self::msg_raw_output();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbraw_output' => $this->getRawOutput()) );
     }
@@ -110,7 +110,7 @@ final class Debug
         }
         else
         {
-            $this->_get_data = Messages::msg_get();
+            $this->_get_data = self::msg_get();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbget' => $this->getGetData()) );
     }
@@ -134,7 +134,7 @@ final class Debug
         }
         else
         {
-            $this->_files_data = Messages::msg_files();
+            $this->_files_data = self::msg_files();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbfiles' => $this->getFilesData()) );
     }
@@ -158,7 +158,7 @@ final class Debug
         }
         else
         {
-            $this->_cookie_data = Messages::msg_cookie();
+            $this->_cookie_data = self::msg_cookie();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbcookie' => $this->getCookieData()) );
     }
@@ -182,7 +182,7 @@ final class Debug
         }
         else
         {
-            $this->_session_data = Messages::msg_cookie();
+            $this->_session_data = self::msg_cookie();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbsession' => $this->getSessionData()) );
     }
@@ -206,7 +206,7 @@ final class Debug
         }
         else
         {
-            $this->_env_data = Messages::msg_env();
+            $this->_env_data = self::msg_env();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbenv' => $this->getEnvData()) );
     }
@@ -231,7 +231,7 @@ final class Debug
         }
         else
         {
-            $this->_globals_data = Messages::msg_globals();
+            $this->_globals_data = self::msg_globals();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbglobals' => $this->getGlobalsData()) );
 
@@ -256,7 +256,7 @@ final class Debug
         }
         else
         {
-            $this->_post_data = Messages::msg_post();
+            $this->_post_data = self::msg_post();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbpost' => $this->getPostData()) );
     }
@@ -274,7 +274,7 @@ final class Debug
         }
         else
         {
-            $this->_request_data = Messages::msg_request();
+            $this->_request_data = self::msg_request();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbrequest' => $this->getRequestData()) );
     }
@@ -295,7 +295,7 @@ final class Debug
         }
         else
         {
-            $this->_server_data = Messages::msg_server();
+            $this->_server_data = self::msg_server();
         }
         Controller::getInstance()->varname( View::getInstance()->getEngine(), array('ndbserver' => $this->getServerData() ));
     }

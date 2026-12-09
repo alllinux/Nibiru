@@ -54,6 +54,11 @@ abstract class Db implements IDb
      * @return array|mixed
      * @throws \Exception
      */
+    /**
+     * @deprecated SQL injection ($id concatenated) and hardwired to the
+     *             'id' column mapping. Use selectDatasetByFieldWhere() with an
+     *             explicit pk field — parameterized, convention-agnostic.
+     */
     public function selectRowsetById($id = false)
     {
         try
@@ -186,11 +191,17 @@ abstract class Db implements IDb
      * @param bool $iterate
      * @return int|mixed|null
      */
+    /**
+     * @deprecated racy (MAX+1 without lock, assumes 'id' column). Use
+     *             insertRowReturningId() — atomic RETURNING, faster (one
+     *             round trip instead of two).
+     */
     public function nextInsertIndex($iterate = false)
     {
         if(!$iterate)
         {
-            $cur = array_shift(Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';'));
+            $result = Postgresql::query('SELECT MAX(id) AS id FROM ' . self::getTable()['table'] . ';');
+            $cur = array_shift($result);
             if(empty(array_filter($cur)))
             {
                 $cur["id"] = 1;
@@ -223,6 +234,10 @@ abstract class Db implements IDb
      * @param array $fieldValue
      * @return array
      */
+    /**
+     * @deprecated SQL injection (value concatenated, CWE-89). Use
+     *             selectDatasetByFieldWhere() — parameterized.
+     */
     public function selectFieldByFieldValue( $fieldValue = array() )
     {
         return Postgresql::query("SELECT " . $fieldValue['field'] . " FROM " . self::getTable()['table'] . " WHERE " . $fieldValue['field'] . " = '" . $fieldValue['value'] . "';");
@@ -240,6 +255,10 @@ abstract class Db implements IDb
      * @desc deletes entry by ID from the database
      * @param bool $id
      */
+    /**
+     * @deprecated SQL injection ($id concatenated) and hardwired WHERE id.
+     *             Use deleteEntryByFieldWhere() — parameterized, explicit pk.
+     */
     public function deleteEntryById( $id = false )
     {
         if($id)
@@ -251,6 +270,10 @@ abstract class Db implements IDb
     /**
      * @desc deletes entry by fieldname and value from the database
      * @param array $fieldValue
+     */
+    /**
+     * @deprecated SQL injection (value concatenated, CWE-89). Use
+     *             deleteEntryByFieldWhere() — parameterized.
      */
     public function deleteEntryByFieldValue( $fieldValue = array() )
     {
@@ -296,6 +319,10 @@ abstract class Db implements IDb
     /**
      * @desc returns the last inserted id from the corresponding table Model
      * @return mixed
+     */
+    /**
+     * @deprecated MAX()-based and racy. Use insertRowReturningId()/
+     *             insertRowReturning() — atomic RETURNING.
      */
     public function getLastInsertID( $sequences = false )
     {
@@ -355,4 +382,258 @@ abstract class Db implements IDb
         //TODO: Implement the posgtes query
         //return Pdo::fetchRowInArrayByWhere(self::$table['table'], $field['field'], $field['value']);
     }
+    /**
+     * @desc physical table name of the concrete model (reads the TABLE config
+     *       set via initTable).
+     * @return string
+     */
+    protected static function tableName()
+    {
+        return self::getTable()['table'] ?? '';
+    }
+
+    /**
+     * @desc physical primary-key column: explicit 'id' mapping, literal 'id'
+     *       fallback. PK naming conventions are runtime policy — adapt in the
+     *       module or plugin layer; this protected method is the override
+     *       point.
+     * @return string
+     */
+    protected static function pkColumn()
+    {
+        return self::getTable()['fields']['id'] ?? 'id';
+    }
+
+    /**
+     * @desc missing IDb implementation: loads the full table, parameterless.
+     */
+    public function loadTableAsArray()
+    {
+        return Postgresql::fetchTableAsArray( static::tableName() );
+    }
+
+    /**
+     * @desc missing IDb implementation: rowset by explicit field = value,
+     *       value parameterized. The safe read primitive for models.
+     * @param array $fieldWhere ['field' => column, 'value' => value]
+     * @param false $sortOrder accepted for IDb compatibility (not applied)
+     */
+    public function selectDatasetByFieldWhere( $fieldWhere = array(), $sortOrder = false )
+    {
+        return Postgresql::queryParams(
+            "SELECT * FROM " . static::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            array( $fieldWhere['value'] )
+        );
+    }
+
+    /**
+     * @desc parameterized delete by explicit field = value — the safe
+     *       counterpart of the deprecated delete methods.
+     * @param array $fieldWhere ['field' => column, 'value' => value]
+     */
+    public function deleteEntryByFieldWhere( $fieldWhere = array() )
+    {
+        Postgresql::queryParams(
+            "DELETE FROM " . static::tableName() . " WHERE " . $fieldWhere['field'] . " = $1;",
+            array( $fieldWhere['value'] )
+        );
+    }
+
+    /**
+     * @desc missing IDb implementation: single row by field = value,
+     *       parameterized (was a TODO stub).
+     * @param array $field ['field' => column, 'value' => value]
+     */
+    public function selectRowByFieldWhereParams( $field = array() )
+    {
+        $result = $this->selectDatasetByFieldWhere( $field );
+        return $result[0] ?? null;
+    }
+
+    /**
+     * @desc inserts one row parameterized and returns its primary-key value
+     *       (RETURNING) — race-free replacement for the MAX(id) idiom.
+     * @param array $row column => value
+     * @return int
+     */
+    public function insertRowReturningId( array $row )
+    {
+        $stored = Postgresql::insertArrayIntoTableReturning( static::tableName(), $row );
+        return (int)( $stored[static::pkColumn()] ?? 0 );
+    }
+
+    /**
+     * @desc inserts one row parameterized and returns the full stored row
+     *       (RETURNING *).
+     * @param array $row column => value
+     * @return array
+     */
+    public function insertRowReturning( array $row )
+    {
+        return Postgresql::insertArrayIntoTableReturning( static::tableName(), $row );
+    }
+
+    /**
+     * @desc opens a transaction; the connector connection is a process-wide
+     *       singleton, so the bracket covers every model in the request.
+     */
+    public function beginTransaction()
+    {
+        Postgresql::begin();
+    }
+
+    public function commit()
+    {
+        Postgresql::commit();
+    }
+
+    public function rollback()
+    {
+        Postgresql::rollback();
+    }
+
+    /**
+     * @desc IDb — updates one row by its primary key. Column names are
+     *       whitelisted against the generated model's field list, values
+     *       are parameterized (pg_query_params). Completes the interface:
+     *       without this method no concrete model class could extend this
+     *       adapter at all (abstract-method fatal at class load).
+     * @param array  $rowData   column => value
+     * @param int    $id        primary key value
+     * @param string $encrypted accepted for IDb/MySQL-adapter signature
+     *                          compatibility; PostgreSQL has no built-in
+     *                          ENCRYPT() and core assumes no pgcrypto —
+     *                          hash app-side before calling.
+     * @return bool
+     */
+    public function updateRowById( array $rowData, int $id, string $encrypted = "" ): bool
+    {
+        $fields = self::getTable()['fields'];
+        $set    = array();
+        $params = array();
+        $n      = 1;
+        foreach( $rowData as $column => $value )
+        {
+            if( !in_array( $column, $fields, true ) )
+            {
+                throw new \InvalidArgumentException("FATAL ERROR in main CORE updateRowById: Invalid column name: {$column}");
+            }
+            $set[]    = $column . ' = $' . $n++;
+            $params[] = $value;
+        }
+        if( empty( $set ) )
+        {
+            return false;
+        }
+        $params[] = $id;
+        Postgresql::queryParams(
+            'UPDATE ' . static::tableName() . ' SET ' . implode( ', ', $set ) . ' WHERE ' . static::pkColumn() . ' = $' . $n,
+            $params
+        );
+        return true;
+    }
+
+    /**
+     * @desc IDb — updates one column filtered by another column, values
+     *       parameterized; both column names whitelisted against the
+     *       generated model's field list. Completes the interface (see
+     *       updateRowById).
+     * @param bool|string $wherefield
+     * @param bool|string|int $wherevalue
+     * @param bool|string $rowfield
+     * @param bool|string|int $rowvalue
+     * @return bool
+     */
+    public function updateRowByFieldWhere( $wherefield = false, $wherevalue = false, $rowfield = false, $rowvalue = false ): bool
+    {
+        $fields = self::getTable()['fields'];
+        if( !in_array( $wherefield, $fields, true ) || !in_array( $rowfield, $fields, true ) )
+        {
+            throw new \InvalidArgumentException("FATAL ERROR in main CORE updateRowByFieldWhere: Invalid column name");
+        }
+        Postgresql::queryParams(
+            'UPDATE ' . static::tableName() . ' SET ' . $rowfield . ' = $1 WHERE ' . $wherefield . ' = $2',
+            array( $rowvalue, $wherevalue )
+        );
+        return true;
+    }
+
+    /**
+     * @desc IDb — last primary key value of the table. Completes the
+     *       interface (see updateRowById). Like the sibling
+     *       getLastInsertID() this is MAX(pk)-based and therefore racy
+     *       under concurrent writers — prefer insertRowReturningId()
+     *       which reads the value from the INSERT itself.
+     * @return mixed
+     */
+    public function lastInsertId()
+    {
+        $result = Postgresql::queryParams(
+            'SELECT MAX(' . static::pkColumn() . ') AS id FROM ' . static::tableName(),
+            array()
+        );
+        return array_shift( $result )['id'];
+    }
+
+    /**
+     * @desc IDb — inserts one associative row (column => value) or a
+     *       list of such rows, parameterized; column names whitelisted
+     *       against the generated model's field list. Completes the
+     *       interface (see updateRowById). Prefer insertRowReturning()
+     *       when the generated primary key is needed.
+     * @param array $dataset column => value, or a list of such arrays
+     * @return bool
+     */
+    public function insertArrayIntoTable( $dataset = array() ): bool
+    {
+        if( empty( $dataset ) )
+        {
+            return false;
+        }
+        $rows   = array_is_list( $dataset ) ? $dataset : array( $dataset );
+        $fields = self::getTable()['fields'];
+        foreach( $rows as $row )
+        {
+            $columns = array();
+            $places  = array();
+            $params  = array();
+            $n       = 1;
+            foreach( $row as $column => $value )
+            {
+                if( !in_array( $column, $fields, true ) )
+                {
+                    throw new \InvalidArgumentException("FATAL ERROR in main CORE insertArrayIntoTable: Invalid column name: {$column}");
+                }
+                $columns[] = $column;
+                $places[]  = '$' . $n++;
+                $params[]  = $value;
+            }
+            Postgresql::queryParams(
+                'INSERT INTO ' . static::tableName() . ' (' . implode( ', ', $columns ) . ') VALUES (' . implode( ', ', $places ) . ')',
+                $params
+            );
+        }
+        return true;
+    }
+
+    /**
+     * @desc IDb (since v1.0.1) — deletes one row by its primary key,
+     *       parameterized; pk resolved via pkColumn(). Mirrors the MySQL
+     *       adapter's deleteRowById validation shape.
+     * @param int $id
+     * @return bool
+     */
+    public function deleteRowById( int $id = 0 ): bool
+    {
+        if( $id <= 0 )
+        {
+            throw new \InvalidArgumentException("FATAL ERROR in main CORE deleteRowById: Invalid ID value. Must be a positive number.");
+        }
+        Postgresql::queryParams(
+            'DELETE FROM ' . static::tableName() . ' WHERE ' . static::pkColumn() . ' = $1',
+            array( $id )
+        );
+        return true;
+    }
+
 }

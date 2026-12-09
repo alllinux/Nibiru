@@ -32,6 +32,13 @@ final class Dispatcher
 
     public function run()
     {
+        // [SETTINGS] timezone is optional for backward compatibility: apps
+        // without the key keep the php.ini default instead of fataling.
+        $timezone = Config::getInstance()->getConfig()[View::NIBIRU_SETTINGS]['timezone'] ?? '';
+        if($timezone !== '')
+        {
+            date_default_timezone_set($timezone);
+        }
         if(Config::getInstance()->getConfig()[self::CONFIG_GENERATOR_SECTION][self::GENERATOR_DATABASE])
         {
             new Model( false );
@@ -66,6 +73,29 @@ final class Dispatcher
 
             Debug::getInstance();
             Display::getInstance()->display();
+        }
+        else
+        {
+            // Soft 404: Route to error controller for non-existent pages.
+            // Load error controller and template from config [ENGINE] section.
+            // Backward compatibility: both keys are optional — apps without
+            // them keep the previous behavior (no output) instead of fataling.
+            $engineConfig        = Config::getInstance()->getConfig()[Engine::T_ENGINE];
+            $errorControllerName = $engineConfig['error_controller'] ?? '';
+            $errorTemplate       = $engineConfig['error_template'] ?? '';
+            if($errorControllerName === '' || $errorTemplate === '')
+            {
+                return;
+            }
+
+            require_once __DIR__ . '/../../application/controller/' . $errorControllerName . 'Controller.php';
+            $class = "Nibiru\\" . $errorControllerName . "Controller";
+            $controller = new $class();
+            $controller->navigationAction();
+            $controller->pageAction();
+
+            Debug::getInstance();
+            View::getInstance()->display(__DIR__ . $errorTemplate);
         }
     }
 }

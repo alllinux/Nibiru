@@ -13,6 +13,17 @@ class Psql implements IPsql
 
     protected $_readOnly = false;
 
+    private $_multithreading;
+    private $_dsn;
+    private $_username;
+    private $_password;
+    private $_diver;
+    private $_hostname;
+    private $_dbname;
+    private $_conn;
+    private $_port;
+    private $_encoding;
+
     private static $_instance;
 
     protected function __construct( $section = false )
@@ -138,6 +149,101 @@ class Psql implements IPsql
     private function _setEncoding( $encoding )
     {
         $this->_encoding = $encoding;
+    }
+
+    /**
+     * @desc getter family mirroring Mysql — the setters above and the
+     *       connectors (Postgresql::query et al. call getConn()) already
+     *       depend on these; without them every PostgreSQL connection
+     *       attempt fatals at getDsn()/getConn(), so no caller could ever
+     *       have succeeded.
+     * @return string
+     */
+    protected function getMultithreading()
+    {
+        return $this->_multithreading;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getDsn()
+    {
+        return $this->_dsn;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getUsername()
+    {
+        return $this->_username;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getPassword()
+    {
+        return $this->_password;
+    }
+
+    /**
+     * @return mixed
+     */
+    protected function getDiver()
+    {
+        return $this->_diver;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getHostname()
+    {
+        return $this->_hostname;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getDbname()
+    {
+        return $this->_dbname;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getPort()
+    {
+        return $this->_port;
+    }
+
+    /**
+     * @return boolean
+     */
+    protected function getReadOnly()
+    {
+        return $this->_readOnly;
+    }
+
+    /**
+     * @return string
+     */
+    protected function getEncoding()
+    {
+        return $this->_encoding;
+    }
+
+    /**
+     * @desc the pg connection resource; public because the connectors
+     *       fetch it via parent::getInstance( ... )->getConn()
+     * @return resource|\PgSql\Connection|false
+     */
+    public function getConn()
+    {
+        return $this->_conn;
     }
 
 
