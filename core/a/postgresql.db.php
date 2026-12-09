@@ -616,4 +616,24 @@ abstract class Db implements IDb
         return true;
     }
 
+    /**
+     * @desc IDb (since v1.0.1) — deletes one row by its primary key,
+     *       parameterized; pk resolved via pkColumn(). Mirrors the MySQL
+     *       adapter's deleteRowById validation shape.
+     * @param int $id
+     * @return bool
+     */
+    public function deleteRowById( int $id = 0 ): bool
+    {
+        if( $id <= 0 )
+        {
+            throw new \InvalidArgumentException("FATAL ERROR in main CORE deleteRowById: Invalid ID value. Must be a positive number.");
+        }
+        Postgresql::queryParams(
+            'DELETE FROM ' . self::tableName() . ' WHERE ' . self::pkColumn() . ' = $1',
+            array( $id )
+        );
+        return true;
+    }
+
 }

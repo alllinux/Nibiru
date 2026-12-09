@@ -31,6 +31,7 @@ interface IForm
     const FORM_ATTRIBUTE_SPEECH         = 'speech';
     const FORM_ATTRIBUTE_SRC            = 'src';
     const FORM_ATTRIBUTE_ALT            = 'alt';
+    const FORM_ATTRIBUTE_ROLE           = 'role';
     const FORM_ATTRIBUTE_ID             = 'id';
     const FORM_ATTRIBUTE_CLASS          = 'class';
     const FORM_ATTRIBUTE_MULTIPLE       = 'multiple';

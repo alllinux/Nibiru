@@ -181,6 +181,6 @@ abstract class Db implements IDb
      */
     public function deleteRowById(int $id = 0): bool
     {
-        Pdo::deleteRowById( self::getTable()['table'], $id );
+        return Pdo::deleteRowById( self::getTable()['table'], $id );
     }
 }
